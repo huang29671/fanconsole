@@ -1,0 +1,14 @@
+{
+  ".url": {
+    "fanconsole.Application": {
+      "title": "风扇控制台",
+      "desc": "温度 / 转速 / 曲线",
+      "icon": "images/icon_{0}.png",
+      "type": "iframe",
+      "protocol": "http",
+      "port": "8900",
+      "url": "/",
+      "allUsers": true
+    }
+  }
+}

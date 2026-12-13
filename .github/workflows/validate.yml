@@ -1,0 +1,56 @@
+name: validate
+
+# 只做结构与语法校验：fnpack 是 arm64 二进制，x86_64 runner 无法真实出包。
+# 需要 fpk 产物时在目标设备上执行 scripts/package.sh。
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Repo structure & manifest check
+        run: python3 scripts/validate_repo.py -v
+
+      - name: Shell syntax check for cmd hooks
+        run: |
+          set -euo pipefail
+          for f in cmd/*; do
+            bash -n "$f"
+            echo "bash -n ok: $f"
+          done
+
+      - name: Build source archive
+        run: |
+          set -euo pipefail
+          SHORT="${GITHUB_SHA::7}"
+          VER="$(sed -n 's/^version[[:space:]]*=[[:space:]]*//p' manifest | tr -d ' \r')"
+          echo "manifest version: ${VER}"
+          git archive --format=zip --prefix="fanconsole-${VER}/" -o "fanconsole-src-${VER}-${SHORT}.zip" HEAD
+          ls -lh fanconsole-src-*.zip
+          sha256sum fanconsole-src-*.zip | tee "fanconsole-src-${VER}-${SHORT}.sha256"
+
+      - name: Upload source archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: fanconsole-src-${{ github.run_number }}
+          path: |
+            fanconsole-src-*.zip
+            fanconsole-src-*.sha256
+          retention-days: 30

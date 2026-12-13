@@ -1,0 +1,56 @@
+#!/bin/bash
+# fanconsole 2.0.5 - 自包含温控应用启停脚本（appcenter 调用本脚本，不做任何系统级安装）
+APPNAME="fanconsole"
+PORT="8900"
+PY="/usr/bin/python3"
+VAR_DIR="${TRIM_PKGVAR:-/usr/local/apps/@appdata/${APPNAME}}"
+APP_DIR="${TRIM_APPDEST:-/var/apps/${APPNAME}/target}"
+LOG_FILE="${VAR_DIR}/app.log"
+PID_FILE="${VAR_DIR}/engine.pid"
+DUTY="/sys/class/pwm/pwmchip0/pwm0/duty_cycle"
+
+log_msg() { mkdir -p "$VAR_DIR" 2>/dev/null; echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" >> "$LOG_FILE"; }
+
+read_pid() { [ -r "$PID_FILE" ] || return 1; p=$(tr -dc '0-9' < "$PID_FILE"); [ -n "$p" ] || return 1; printf '%s' "$p"; }
+
+is_running() { p=$(read_pid) || return 1; kill -0 "$p" 2>/dev/null || return 1; }
+
+do_start() {
+  mkdir -p "${VAR_DIR}/run" 2>/dev/null
+  if is_running; then log_msg "already running pid $(read_pid)"; return 0; fi
+  rm -f "$PID_FILE"
+  if [ ! -f "${APP_DIR}/engine.py" ]; then log_msg "engine missing: ${APP_DIR}/engine.py"; return 1; fi
+  cd "$APP_DIR" || return 1
+  FANCONSOLE_DATA="$VAR_DIR" \
+  FANCONSOLE_WWW="${APP_DIR}/www" \
+  FANCONSOLE_PORT="$PORT" \
+    nohup "$PY" -u "${APP_DIR}/engine.py" >> "$LOG_FILE" 2>&1 &
+  echo $! > "$PID_FILE"
+  for _ in $(seq 1 20); do
+    sleep 0.2
+    if is_running; then log_msg "started pid $(read_pid) on :${PORT}"; return 0; fi
+  done
+  log_msg "start failed, see ${LOG_FILE}"
+  return 1
+}
+
+do_stop() {
+  p=$(read_pid)
+  if [ -n "$p" ]; then
+    kill -TERM "$p" 2>/dev/null
+    for _ in $(seq 1 25); do sleep 0.2; kill -0 "$p" 2>/dev/null || break; done
+    kill -KILL "$p" 2>/dev/null
+  fi
+  rm -f "$PID_FILE"
+  pkill -f "${APP_DIR}/engine.py" 2>/dev/null
+  [ -w "$DUTY" ] && echo 0 > "$DUTY" 2>/dev/null
+  log_msg "stopped"
+  return 0
+}
+
+case $1 in
+  start)  do_start ;;
+  stop)   do_stop ;;
+  status) if is_running; then exit 0; else exit 3; fi ;;
+  *)      exit 1 ;;
+esac

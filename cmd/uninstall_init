@@ -1,0 +1,35 @@
+#!/bin/bash
+# fanconsole 卸载清理 (2.0.5)
+#
+# 重要：/boot/overlay-user/pwm1-fan.dtbo 与 /boot/fnEnv.txt 里的 user_overlays= 属于
+# 用户硬件引导配置，不是本应用的私有文件。2.0.1 及更早版本在卸载时把它们删除
+# （dtbo 改名为 .uninstall.<ts>、fnEnv.txt 抹掉 user_overlays 行），导致卸载或重装后
+# pwmchip0 直接消失，风扇彻底失去控制入口，只能重启并手工重建 overlay 才能恢复。
+# 本版本起：卸载一律保留引导配置，只把风扇置于安全态（duty_cycle=0）。
+set +e
+
+APP_DATA="/usr/local/apps/@appdata/fanconsole"
+DUTY="/sys/class/pwm/pwmchip0/pwm0/duty_cycle"
+LOG="$APP_DATA/uninstall.log"
+mkdir -p "$APP_DATA" 2>/dev/null
+ts="$(date '+%Y-%m-%d %H:%M:%S')"
+
+# 安全态：占空比归零（与服务停止时的行为一致）
+if [ -w "$DUTY" ]; then
+    echo 0 > "$DUTY" 2>/dev/null
+    echo "$ts uninstall: duty_cycle 已置 0（安全态）" >> "$LOG" 2>/dev/null
+else
+    echo "$ts uninstall: PWM 节点不存在或不可写，跳过置零" >> "$LOG" 2>/dev/null
+fi
+
+# 保留引导配置
+if [ -f /boot/overlay-user/pwm1-fan.dtbo ]; then
+    echo "$ts uninstall: 保留 /boot/overlay-user/pwm1-fan.dtbo（用户引导配置，不随应用删除）" >> "$LOG" 2>/dev/null
+fi
+if grep -q '^user_overlays=.*pwm1-fan' /boot/fnEnv.txt 2>/dev/null; then
+    echo "$ts uninstall: 保留 /boot/fnEnv.txt 中 user_overlays=pwm1-fan（用户引导配置）" >> "$LOG" 2>/dev/null
+fi
+
+# 卸载后无人控温，明确留痕
+echo "$ts uninstall: 应用已卸载，风扇不再受控（PWM 通道仍在、占空比保持 0）。重装后引擎会自动接管。" >> "$LOG" 2>/dev/null
+exit 0
