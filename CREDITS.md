@@ -19,7 +19,7 @@
 
 ## 第三方代码
 
-本项目**不包含**任何第三方源码。运行期仅使用 Python 3 标准库（`http.server`、`json`、`os`、`threading` 等），前端 `app/www/index.html` 为手写原生 HTML/CSS/JS，无外部 CDN 依赖。
+运行期仅使用 Python 3 标准库（`http.server`、`json`、`os`、`threading` 等），前端 `app/www/` 为手写原生 HTML/CSS/JS，无外部 CDN 依赖。
 
 ## 参考与经验来源
 

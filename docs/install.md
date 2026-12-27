@@ -1,106 +1,32 @@
-# 安装与硬件接线
+# 安装、升级与回退
 
-## 一、硬件准备
+[返回首页](../README.md) · [故障排查](troubleshooting.md)
 
-| 件 | 说明 |
-|---|---|
-| 主机 | YNH-990（RK3399）已刷飞牛 fnOS，系统版本 ≥ 1.2.0 |
-| 风扇 | 12V PWM 风扇（2/3/4 线均可，需带独立 PWM 调速线） |
-| 取电口 | 板载背光接口 PH2.0 6P：`+12V / GND / BL-PWM` |
-| 工具 | PH2.0 6P 端子线或杜邦线、万用表（核对接线用） |
+## 先核对设备
 
-### 接线（务必断电）
+支持已启用 PWM1 的 YNH-990 / RK3399。最低 fnOS 版本由 manifest 声明为 1.2.1102。使用管理员账号，在设备上做只读检查。
 
-```
-风扇 12V  (红) ── PH2.0 6P 的 +12V
-风扇 GND  (黑) ── PH2.0 6P 的 GND
-风扇 PWM  (蓝/黄) ── PH2.0 6P 的 BL-PWM   → 对应 pwmchip0/pwm0
-风扇 TACH (绿/黄，4 线扇) ── 悬空（本应用不读转速）
-```
+~~~sh
+uname -m -r
+readlink -f /sys/class/pwm/pwmchip0
+cat /sys/class/pwm/pwmchip0/npwm
+for z in /sys/class/thermal/thermal_zone0 /sys/class/thermal/thermal_zone1; do
+    cat "$z/type" "$z/temp"
+done
+~~~
 
-- 不要从板子 5V 取电驱 12V 风扇；不要反接 12V/GND。
-- 风扇功率建议 ≤ 0.3A（板载 12V 走线余量有限），大电流风扇请单独供电、只共地 + 接 PWM 信号。
+确认控制器路径包含 `ff420010.pwm`，通道 0 可用，温区为 `cpu-thermal`、`gpu-thermal`。本板按 40000 ns、反相输出工作。确认接线和电气特性，并排除另一温控程序占用同一通道。控制器缺失或映射不同就停止安装。包内保留旧 overlay 资料，安装脚本不会修改 /boot。
 
-### 关于 PWM 通道（关键背景）
+## 安装
 
-- 该内核 **未开启 `CONFIG_OF_OVERLAY`**，`configfs` 方式加载 overlay 无效，PWM 节点只能由 **U-Boot 启动期**加载 `/boot/overlay-user/pwm1-fan.dtbo` 后出现。
-- 通道参数：`period=40000`（25 kHz）、`polarity=inversed`（占空比越大越快）。
-- 判定就绪：`/sys/class/pwm/pwmchip0/pwm0/` 下 `duty_cycle`、`period`、`enable`、`polarity` 四个节点都存在。
+1. 从 [v2.3.0 发布页](https://github.com/huang29671/fanconsole/releases/tag/v2.3.0) 下载同一版的 FPK 和 `.sha256`。在下载目录执行 `sha256sum -c fanconsole_2.3.0_arm.fpk.sha256`。Windows 可使用 `Get-FileHash .\fanconsole_2.3.0_arm.fpk -Algorithm SHA256` 对照。
+2. 在飞牛应用中心手动安装 FPK，确认权限和应用来源。等待启动后核对应用中心版本及运行状态。
+3. 从管理员桌面打开风扇控制台。核对双温区、页面版本、PWM 回读及告警。现场确认散热条件允许后可短时切换全速，观察实际风扇，再切回自动并确认设置已生效。
+4. 需要远程访问时，沿用原有飞牛登录入口，在手机 App 关闭旧页面重新打开。不要给风扇单独开放公网端口。
 
-## 二、安装应用
+## 升级与回退
 
-### A. 应用中心手动安装
-
-把 `fanconsole_2.0.5_arm.fpk` 拷到设备，应用中心 → 手动安装 → 选择该文件。
-
-### B. 命令行安装
-
-```bash
-sudo appcenter-cli install-local /path/to/fanconsole_2.0.5_arm.fpk
-```
-
-### C. 源码自行打包后安装（推荐自行改过代码时用）
-
-```bash
-git clone https://github.com/huang29671/fanconsole.git
-cd fanconsole
-sudo bash scripts/package.sh ../out
-sudo appcenter-cli install-local ../out/fanconsole_2.0.5_arm.fpk
-```
-
-打包需 `fnpack`（随系统提供，arm64 二进制），详见 [README](../README.md#构建)。
-
-## 三、首次安装后的三步
-
-安装器会把应用解到 `/var/apps/fanconsole/`，服务由 `cmd/main start` 拉起（root 身份，端口 8900）。
-
-```bash
-# 1) 服务活着、版本对上
-curl -s http://127.0.0.1:8900/api/sysinfo | python3 -m json.tool
-
-# 2) PWM 就绪
-ls /sys/class/pwm/pwmchip0/pwm0/
-
-# 3) 引导层三项
-curl -s http://127.0.0.1:8900/api/status | python3 -m json.tool
-```
-
-期望：`pwm.ready=true`、`overlay.dtbo_exists=true`、`overlay.fnenv_has_overlay=true`、`overlay.boot_cfg_ok=true`。
-
-**若 `dtbo_exists=false` 或 `pwm.ready=false`：**
-
-```bash
-curl -s -X POST http://127.0.0.1:8900/api/overlay/repair | python3 -m json.tool
-# 返回 need_reboot=true 时重启一次（U-Boot 才会加载新 dtbo）
-sudo reboot
-```
-
-重启后再查一遍三项，全部 true 即完成。
-
-## 四、验收清单
-
-| # | 检查 | 命令 | 期望 |
-|---|---|---|---|
-| 1 | 服务注册 | `appcenter-cli list \| grep fanconsole` | 版本 2.0.5，状态 running |
-| 2 | 自报版本 | `curl -s :8900/api/sysinfo` | `version=2.0.5` |
-| 3 | PWM 就绪 | `ls /sys/class/pwm/pwmchip0/pwm0/` | 四个节点齐全 |
-| 4 | overlay 三项 | `/api/status` 的 `overlay.*` | 全 true，`need_reboot=false` |
-| 5 | 图标 | `curl -sI :8900/../ui/images/icon_64.png` | 200（fnOS 桌面取 `/app/fanconsole/ui/images/icon_64.png`） |
-| 6 | 温控生效 | `cat /sys/class/pwm/pwmchip0/pwm0/duty_cycle` | auto 模式下随温度变化 |
-
-## 五、卸载与重装注意
-
-`appcenter-cli uninstall` 会把 `/boot/overlay-user/pwm1-fan.dtbo` 改名为 `pwm1-fan.dtbo.uninstall.<时间戳>`（卸载器行为）。
-
-- 重装后 PWM 节点不会自己回来，必须点一次 **修复引导（repair）** 再重启；
-- 或手工恢复：`sudo mv /boot/overlay-user/pwm1-fan.dtbo.uninstall.* /boot/overlay-user/pwm1-fan.dtbo` 后重启。
-
-## 六、数据与日志位置
-
-| 内容 | 路径 |
-|---|---|
-| 配置 | `/usr/local/apps/@appdata/fanconsole/config.json` |
-| 日志 | `/usr/local/apps/@appdata/fanconsole/app.log` |
-| PID | `/usr/local/apps/@appdata/fanconsole/engine.pid` |
-| 应用本体 | `/var/apps/fanconsole/target/`（engine.py + www） |
-| manifest | `/var/apps/fanconsole/manifest` |
+- 升级前保存当前可用的 FPK、版本、应用数据及 `TRIM_PKGVAR/config.json`，确保备份在应用目录之外。记录原有参数和可用的临时散热方案。旧配置仅迁移受支持的参数，先对照[取值范围](configuration.md)。
+- 优先用应用中心升级。如果提示「已安装」，检查登记版本、引擎版本和入口是否都已更新。仅在确有必要、备份可恢复且允许中断时再卸载重装。桌面图标位置可能变化。不要直接覆盖运行中的程序。
+- 升级失败时先保障散热。按原版本重新安装并恢复对应版本配置，跳过 PID、锁、Socket 和临时快照。核实单一引擎、应用状态、传感器和真实输出。旧版入口与新版不同，回退后勿对公网转发旧控制端口。
+- 正常退出时引擎尝试请求全速。断电、进程被强制终止或驱动故障时无法保证这个动作执行。
